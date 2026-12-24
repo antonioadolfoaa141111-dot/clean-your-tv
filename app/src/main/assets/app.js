@@ -1,6 +1,8 @@
 /* =========================================================
-   APP.JS — Navegación, menús reales, SVG, animaciones y puente Sansui TV
+   APP.JS — Versión optimizada para fluidez en Sansui Google TV
 ========================================================= */
+
+const IS_ANDROID_TV = !!(window.AndroidTV && window.AndroidTV.isAndroidTV());
 
 let screenMode = 'accounts'; // 'accounts' | 'home' | 'settings' | 'inbox' | 'modal' | 'splash'
 let modalReturnTo = 'home';
@@ -10,9 +12,10 @@ let inboxFocusIdx = 0;
 let focusZone = 'apps'; // 'apps' | 'nav'
 let currentTab = 'foryou';
 let visibleApps = [];
-let selectedAppIdx = 1;
+let selectedAppIdx = 0;
 let navFocusIdx = 0;
 let activeBannerSlot = 'a';
+let bannerTimer = null;
 let profileFocusIdx = 0;
 
 let settingsNav = { col: 'cats', catIdx: 0, itemIdx: 0 };
@@ -47,7 +50,7 @@ function showToast(text) {
     t.textContent = text;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
 function updateClocks() {
@@ -56,8 +59,7 @@ function updateClocks() {
     let text = '';
 
     if (appState.settings.clock24h) {
-        const h = String(now.getHours()).padStart(2, '0');
-        text = `${h}:${m}`;
+        text = `${String(now.getHours()).padStart(2, '0')}:${m}`;
     } else {
         let h = now.getHours();
         const ampm = h >= 12 ? 'PM' : 'AM';
@@ -180,7 +182,7 @@ function openPinCheckModal(profile) {
                 if (e.key === 'Enter') verifyProfilePin(profile.id);
             });
         }
-    }, 50);
+    }, 40);
 }
 
 function verifyProfilePin(profileId) {
@@ -206,7 +208,10 @@ function enterHomeWithProfile(profile) {
     updateFocusVisuals();
 
     if (appState.settings.autoCleanOnBoot) {
-        setTimeout(() => showToast('Clean TV optimizó la memoria al iniciar'), 700);
+        if (IS_ANDROID_TV) {
+            try { window.AndroidTV.cleanTV(); } catch (e) {}
+        }
+        setTimeout(() => showToast('Clean TV optimizó la memoria al iniciar'), 600);
     }
 }
 
@@ -222,7 +227,7 @@ function returnToAccounts() {
 }
 
 /* =========================================================
-   3. CARRUSEL FLUIDO DE APPS Y BARRA DE NAVEGACIÓN
+   3. CARRUSEL ULTRA FLUIDO DE APPS (PASO 128px PARA TV)
 ========================================================= */
 function buildAppsForTab(tabName) {
     currentTab = tabName;
@@ -259,6 +264,20 @@ function buildAppsForTab(tabName) {
     updateCarousel(true);
 }
 
+function applyBanner(app) {
+    if (!app) return;
+    const bgValue = app.customImage ? `url('${app.customImage}')` : app.banner;
+    const nextLayer = activeBannerSlot === 'a' ? bannerB : bannerA;
+    const prevLayer = activeBannerSlot === 'a' ? bannerA : bannerB;
+
+    if (prevLayer.style.backgroundImage === bgValue && prevLayer.classList.contains('active')) return;
+
+    nextLayer.style.backgroundImage = bgValue;
+    nextLayer.classList.add('active');
+    prevLayer.classList.remove('active');
+    activeBannerSlot = activeBannerSlot === 'a' ? 'b' : 'a';
+}
+
 function updateCarousel(instant = false) {
     const cards = Array.from(appsTrack.children);
     cards.forEach((card, idx) => {
@@ -266,7 +285,8 @@ function updateCarousel(instant = false) {
         card.classList.toggle('dimmed', focusZone !== 'apps');
     });
 
-    const cardStep = 126 + 18;
+    // 104px tarjeta + 24px separación = 128px por paso
+    const cardStep = 128;
     const anchorIndex = 1;
     const shiftCount = Math.max(0, selectedAppIdx - anchorIndex);
     appsTrack.style.transform = `translate3d(${-(shiftCount * cardStep)}px, 0, 0)`;
@@ -276,28 +296,17 @@ function updateCarousel(instant = false) {
     const app = visibleApps[selectedAppIdx];
     if (!app) return;
 
-    if (instant) {
-        activeTitle.textContent = app.name;
-        activeSubtitle.textContent = app.subtitle;
-        activeMeta.style.transform = `translate3d(${metaOffset}px, 0, 0)`;
-    } else {
-        activeMeta.classList.add('switching');
-        setTimeout(() => {
-            activeTitle.textContent = app.name;
-            activeSubtitle.textContent = app.subtitle;
-            activeMeta.style.transform = `translate3d(${metaOffset}px, 0, 0)`;
-            activeMeta.classList.remove('switching');
-        }, 110);
-    }
+    activeTitle.textContent = app.name;
+    activeSubtitle.textContent = app.subtitle;
+    activeMeta.style.transform = `translate3d(${metaOffset}px, 0, 0)`;
 
-    const bgValue = app.customImage ? `url('${app.customImage}')` : app.banner;
-    const nextLayer = activeBannerSlot === 'a' ? bannerB : bannerA;
-    const prevLayer = activeBannerSlot === 'a' ? bannerA : bannerB;
-    nextLayer.style.backgroundImage = bgValue;
-    void nextLayer.offsetWidth;
-    nextLayer.classList.add('active');
-    prevLayer.classList.remove('active');
-    activeBannerSlot = activeBannerSlot === 'a' ? 'b' : 'a';
+    clearTimeout(bannerTimer);
+    if (instant || !IS_ANDROID_TV) {
+        applyBanner(app);
+    } else {
+        // En el televisor espera 120ms para que desplazarse rápido no trabe los fondos
+        bannerTimer = setTimeout(() => applyBanner(app), 120);
+    }
 }
 
 function updateFocusVisuals() {
@@ -320,6 +329,13 @@ function openSelectedApp() {
     const app = visibleApps[selectedAppIdx];
     if (!app) return;
     sfx.confirm();
+
+    if (IS_ANDROID_TV && app.packageName) {
+        const ok = window.AndroidTV.launchApp(app.packageName);
+        if (!ok) showToast(`No se pudo abrir ${app.name}`);
+        return;
+    }
+
     screenMode = 'splash';
     const box = document.getElementById('launch-logo-box');
     box.style.background = app.cardBg;
@@ -333,7 +349,26 @@ function openSelectedApp() {
 ========================================================= */
 function openNativeSansuiShortcut(menuLabel) {
     sfx.confirm();
-    showToast(`En tu Sansui TV esto abrirá el menú real de: ${menuLabel}`);
+    if (IS_ANDROID_TV) {
+        const text = (menuLabel || '').toLowerCase();
+        let section = 'settings';
+        if (text.includes('sonido')) section = 'sound';
+        else if (text.includes('wi-fi') || text.includes('red')) section = 'wifi';
+        else if (text.includes('bluetooth')) section = 'bluetooth';
+        else if (text.includes('cuenta')) section = 'accounts';
+        else if (text.includes('imagen')) section = 'display';
+        else if (text.includes('almacenamiento')) section = 'storage';
+        window.AndroidTV.openSystemSettings(section);
+        return;
+    }
+    showToast(`En tu Sansui TV esto abrirá: ${menuLabel}`);
+}
+
+function openAndroidAppInfo(pkg) {
+    if (IS_ANDROID_TV && pkg) {
+        sfx.confirm();
+        window.AndroidTV.openAppInfo(pkg);
+    }
 }
 
 function openSettings(initialCatId = 'sansui') {
@@ -440,16 +475,15 @@ function renderSettingsCategoryDetail(catId) {
         settingsDetail.appendChild(buildSettingRow(item, idx));
     };
 
-    /* 1. AJUSTES NATIVOS DEL TV SANSUI */
     if (catId === 'sansui') {
         const hero = document.createElement('div');
         hero.className = 'detail-hero';
         hero.innerHTML = `
-            <div style="display:flex; align-items:center; gap:16px;">
-                <div class="row-ico-box" style="width:48px; height:48px; border-radius:14px;">${UI_ICONS.tv}</div>
+            <div style="display:flex; align-items:center; gap:14px;">
+                <div class="row-ico-box" style="width:44px; height:44px; border-radius:12px;">${UI_ICONS.tv}</div>
                 <div>
-                    <div style="font-size:18px; font-weight:600;">${s.deviceName}</div>
-                    <div style="font-size:13px; color:rgba(255,255,255,0.62); margin-top:2px;">Accesos directos a los menús originales de tu TV (no modifica ni quita ninguna función)</div>
+                    <div style="font-size:17px; font-weight:600;">${s.deviceName}</div>
+                    <div style="font-size:12.5px; color:rgba(255,255,255,0.62); margin-top:2px;">Accesos directos a los menús originales de fábrica</div>
                 </div>
             </div>
         `;
@@ -459,7 +493,7 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.sound,
             title: 'Sonido e Imagen del televisor',
-            desc: 'Modos Cine, Deporte, Música, Estándar, brillo y HDR originales del Sansui',
+            desc: 'Modos Cine, Deporte, Música, Estándar, brillo y HDR del Sansui',
             valueText: 'Abrir en TV',
             external: true,
             onTrigger: () => openNativeSansuiShortcut('Imagen y Sonido del TV Sansui')
@@ -467,7 +501,7 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.hdmi,
             title: 'Entradas y fuentes (HDMI / TV)',
-            desc: 'Cambiar entre HDMI 1, HDMI 2, consola o antena',
+            desc: 'Cambiar entre HDMI, consola o antena',
             valueText: 'Abrir en TV',
             external: true,
             onTrigger: () => openNativeSansuiShortcut('Entradas HDMI')
@@ -477,7 +511,7 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.wifi,
             title: 'Red e Internet (Wi-Fi)',
-            desc: 'Cambiar de red Wi-Fi o revisar tu conexión real',
+            desc: 'Cambiar de red Wi-Fi o revisar conexión',
             valueText: 'Abrir en TV',
             external: true,
             onTrigger: () => openNativeSansuiShortcut('Wi-Fi y Red')
@@ -493,7 +527,7 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.user,
             title: 'Cuentas oficiales de Google TV',
-            desc: 'Administrar tus correos de Google sincronizados en el televisor',
+            desc: 'Administrar tus correos de Google en el televisor',
             valueText: 'Abrir en TV',
             external: true,
             onTrigger: () => openNativeSansuiShortcut('Cuentas de Google TV')
@@ -501,14 +535,13 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.gear,
             title: 'Todos los ajustes de Android TV',
-            desc: 'Abre la pantalla completa de configuración original de fábrica',
+            desc: 'Abre la configuración completa original del televisor',
             valueText: 'Abrir en TV',
             external: true,
             onTrigger: () => openNativeSansuiShortcut('Configuración completa del sistema')
         });
     }
 
-    /* 2. APARIENCIA DEL LAUNCHER */
     else if (catId === 'appearance') {
         const clkStyle = CLOCK_STYLES[s.clockOpacity] || CLOCK_STYLES.medium;
         const glow = GLOW_THEMES[s.glowTheme] || GLOW_THEMES.white;
@@ -546,7 +579,7 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.sliders,
             title: 'Color del brillo al seleccionar app',
-            desc: 'Borde luminoso de la app preseleccionada',
+            desc: 'Borde luminoso de la app seleccionada',
             valueText: glow.label,
             onTrigger: () => {
                 const order = ['white', 'ice', 'cyan', 'steel'];
@@ -558,7 +591,7 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.sliders,
             title: 'Ondas animadas en la parte inferior',
-            desc: 'Cintas suaves en movimiento estilo consola',
+            desc: 'Desactívalo si quieres aún más velocidad en el TV',
             type: 'toggle',
             value: s.wavesEnabled,
             onTrigger: () => { s.wavesEnabled = !s.wavesEnabled; sfx.toggle(); saveState(); renderSettings(); }
@@ -573,31 +606,40 @@ function renderSettingsCategoryDetail(catId) {
         });
     }
 
-    /* 3. CLEAN TV Y APPS */
     else if (catId === 'apps') {
-        const totalMB = 16000;
-        const sysMB = 5200;
-        const appsMB = ALL_APPS.reduce((sum, a) => sum + a.sizeMB, 0);
-        const cacheMB = Object.values(appState.appCaches).reduce((sum, v) => sum + v, 0);
-        const freeGB = ((totalMB - sysMB - appsMB - cacheMB) / 1000).toFixed(1);
+        let totalGB = 16.0;
+        let usedPct = 48;
+        let freeText = '8.3 GB libres';
+        let ramText = '';
+
+        if (IS_ANDROID_TV) {
+            try {
+                const st = JSON.parse(window.AndroidTV.getSystemStats() || '{}');
+                if (st.totalStorageMB > 0) {
+                    totalGB = (st.totalStorageMB / 1024).toFixed(1);
+                    const freeGB = (st.freeStorageMB / 1024).toFixed(1);
+                    usedPct = Math.min(100, Math.round((st.usedStorageMB / st.totalStorageMB) * 100));
+                    freeText = `${freeGB} GB libres`;
+                }
+                if (st.totalRamMB > 0) {
+                    ramText = ` • RAM libre: ${st.availRamMB} MB / ${st.totalRamMB} MB`;
+                }
+            } catch (e) {}
+        }
 
         const hero = document.createElement('div');
         hero.className = 'detail-hero';
         hero.innerHTML = `
             <div class="storage-bar-wrap">
                 <div style="display:flex; justify-content:space-between; align-items:baseline;">
-                    <strong style="font-size:16px;">Almacenamiento del TV (16 GB)</strong>
-                    <span style="color:#e2e8f0; font-weight:700;">${freeGB} GB libres</span>
+                    <strong style="font-size:15px;">Almacenamiento del TV (${totalGB} GB)</strong>
+                    <span style="color:#e2e8f0; font-weight:700; font-size:13.5px;">${freeText}</span>
                 </div>
                 <div class="storage-bar">
-                    <div class="seg-sys" style="width:${(sysMB / totalMB) * 100}%"></div>
-                    <div class="seg-apps" style="width:${(appsMB / totalMB) * 100}%"></div>
-                    <div class="seg-cache" style="width:${(cacheMB / totalMB) * 100}%"></div>
+                    <div class="seg-apps" style="width:${usedPct}%"></div>
                 </div>
                 <div class="storage-legend">
-                    <span><i class="legend-dot" style="background:#475569"></i>Sistema: ${(sysMB / 1000).toFixed(1)} GB</span>
-                    <span><i class="legend-dot" style="background:#e2e8f0"></i>Apps: ${(appsMB / 1000).toFixed(2)} GB</span>
-                    <span><i class="legend-dot" style="background:#38bdf8"></i>Caché: ${cacheMB} MB</span>
+                    <span><i class="legend-dot" style="background:#e2e8f0"></i>Usado: ${usedPct}%${ramText}</span>
                 </div>
             </div>
         `;
@@ -606,35 +648,33 @@ function renderSettingsCategoryDetail(catId) {
         addSection('Clean Your TV');
         addRow({
             icon: UI_ICONS.clean,
-            title: 'Limpiar caché y memoria RAM ahora',
-            desc: `Libera ${cacheMB} MB de caché y cierra procesos en segundo plano`,
+            title: 'Limpiar memoria RAM ahora',
+            desc: 'Cierra procesos en segundo plano para acelerar tu Sansui',
             valueText: 'Ejecutar',
             onTrigger: () => openCleanTV('settings')
         });
         addRow({
             icon: UI_ICONS.clean,
             title: 'Optimización automática al encender',
-            desc: 'Limpia la memoria automáticamente al abrir el launcher',
+            desc: 'Limpia la memoria automáticamente al iniciar el launcher',
             type: 'toggle',
             value: s.autoCleanOnBoot,
             onTrigger: () => { s.autoCleanOnBoot = !s.autoCleanOnBoot; sfx.toggle(); saveState(); renderSettings(); }
         });
 
-        addSection('Visibilidad de apps en el inicio');
+        addSection('Apps en tu pantalla de inicio');
         ALL_APPS.forEach(app => {
-            const c = appState.appCaches[app.id] || 0;
             const hidden = appState.hiddenAppIds.includes(app.id);
             addRow({
                 icon: UI_ICONS.grid,
                 title: app.name,
-                desc: `App: ${app.sizeMB} MB • Caché: ${c} MB • ${hidden ? 'Oculta' : 'Visible'}`,
+                desc: hidden ? 'Oculta en la pantalla principal' : 'Visible en la pantalla principal',
                 valueText: 'Gestionar',
                 onTrigger: () => openSingleAppManagerModal(app.id)
             });
         });
     }
 
-    /* 4. SONIDOS DEL MENÚ */
     else if (catId === 'sound') {
         const volLabel = s.soundVolume <= 0.3 ? 'Bajo' : s.soundVolume <= 0.65 ? 'Medio' : 'Alto';
         addSection('Efectos de navegación del Launcher');
@@ -667,26 +707,25 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.tv,
             title: 'Modos de sonido del televisor',
-            desc: 'Cine, Deporte, Música, Estándar y salida HDMI/Bluetooth del TV',
+            desc: 'Cine, Deporte, Música, Estándar y salida HDMI/Bluetooth',
             valueText: 'Abrir en TV',
             external: true,
             onTrigger: () => openNativeSansuiShortcut('Modos de Sonido del Sansui')
         });
     }
 
-    /* 5. PERFILES DEL LAUNCHER */
     else if (catId === 'profiles') {
         const hero = document.createElement('div');
         hero.className = 'detail-hero';
         hero.innerHTML = `
-            <div style="display:flex; align-items:center; gap:16px;">
-                <div class="profile-avatar" style="width:58px; height:58px; font-size:24px; background:${activeProfile.gradient}">${activeProfile.initial}</div>
+            <div style="display:flex; align-items:center; gap:14px;">
+                <div class="profile-avatar" style="width:52px; height:52px; font-size:22px; background:${activeProfile.gradient}">${activeProfile.initial}</div>
                 <div>
-                    <div style="font-size:19px; font-weight:600;">${activeProfile.name}</div>
-                    <div style="font-size:13px; color:rgba(255,255,255,0.62);">${activeProfile.tag}</div>
+                    <div style="font-size:18px; font-weight:600;">${activeProfile.name}</div>
+                    <div style="font-size:12.5px; color:rgba(255,255,255,0.62);">${activeProfile.tag}</div>
                 </div>
             </div>
-            <div style="font-size:12px; padding:6px 12px; border-radius:99px; background:rgba(56,189,248,0.14); color:#7dd3fc; font-weight:600;">Perfil en uso</div>
+            <div style="font-size:12px; padding:5px 11px; border-radius:99px; background:rgba(56,189,248,0.14); color:#7dd3fc; font-weight:600;">Perfil en uso</div>
         `;
         settingsDetail.appendChild(hero);
 
@@ -694,21 +733,21 @@ function renderSettingsCategoryDetail(catId) {
         addRow({
             icon: UI_ICONS.user,
             title: 'Editar nombre, color y etiqueta',
-            desc: 'Personaliza cómo aparece este perfil en la pantalla inicial',
+            desc: 'Personaliza cómo aparece este perfil',
             valueText: activeProfile.name,
             onTrigger: () => openEditProfileModal(activeProfile.id)
         });
         addRow({
             icon: UI_ICONS.lock,
             title: 'PIN de acceso',
-            desc: activeProfile.pin ? 'Pide un PIN de 4 números al entrar' : 'Sin contraseña al entrar',
+            desc: activeProfile.pin ? 'Pide 4 números al entrar' : 'Sin contraseña al entrar',
             valueText: activeProfile.pin ? 'Activado' : 'Desactivado',
             onTrigger: () => openSetPinModal(activeProfile.id)
         });
         addRow({
             icon: UI_ICONS.user,
             title: 'Preguntar perfil al encender el TV',
-            desc: 'Muestra el selector de cuentas estilo PS5 al iniciar',
+            desc: 'Muestra la pantalla de perfiles estilo PS5 al iniciar',
             type: 'toggle',
             value: s.askProfileOnBoot,
             onTrigger: () => { s.askProfileOnBoot = !s.askProfileOnBoot; sfx.toggle(); saveState(); renderSettings(); }
@@ -734,30 +773,29 @@ function renderSettingsCategoryDetail(catId) {
         });
     }
 
-    /* 6. SISTEMA DEL LAUNCHER */
     else if (catId === 'system') {
         addSection('Información');
         addRow({
             icon: UI_ICONS.tv,
             title: 'Nombre del televisor',
-            desc: 'Nombre que se muestra en el encabezado del launcher',
+            desc: 'Nombre que aparece en el encabezado',
             valueText: s.deviceName,
             onTrigger: () => openEditDeviceNameModal()
         });
         addRow({
             icon: UI_ICONS.gear,
             title: 'Versión de Clean Your TV',
-            desc: 'Interfaz PS5 adaptada para Sansui Google TV',
-            valueText: 'v3.0',
+            desc: 'Optimizado para Sansui Google TV (1280×720)',
+            valueText: 'v3.1 Turbo',
             arrow: false,
-            onTrigger: () => showToast('Clean Your TV v3.0 — Listo para pasar a APK')
+            onTrigger: () => showToast('Clean Your TV v3.1 Turbo')
         });
 
         addSection('Mantenimiento');
         addRow({
             icon: UI_ICONS.reset,
             title: 'Restablecer configuración del launcher',
-            desc: 'Devuelve los perfiles y el diseño a su estado inicial (no borra nada de tu TV)',
+            desc: 'Reinicia perfiles y diseño (no toca nada de tu TV)',
             valueText: 'Restablecer',
             danger: true,
             onTrigger: () => openFactoryResetModal()
@@ -775,7 +813,7 @@ function updateSettingsRowFocus() {
     rows.forEach((r, idx) => {
         const active = settingsNav.col === 'items' && idx === settingsNav.itemIdx;
         r.classList.toggle('focused-row', active);
-        if (active) r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (active) r.scrollIntoView({ behavior: 'auto', block: 'nearest' });
     });
 }
 
@@ -829,18 +867,15 @@ function openAccountQuickMenu() {
             <h2>Cuenta</h2>
             <button class="close-btn" onclick="closeModal()">✕</button>
         </div>
-
         <div class="account-drawer-hero">
-            <div class="profile-avatar" style="width:56px; height:56px; font-size:24px; background:${p.gradient}">${p.initial}</div>
+            <div class="profile-avatar" style="width:50px; height:50px; font-size:22px; background:${p.gradient}">${p.initial}</div>
             <div>
-                <div style="font-size:18px; font-weight:600;">${p.name}</div>
-                <div style="font-size:13px; color:rgba(255,255,255,0.6);">${p.tag}</div>
+                <div style="font-size:17px; font-weight:600;">${p.name}</div>
+                <div style="font-size:12.5px; color:rgba(255,255,255,0.6);">${p.tag}</div>
             </div>
         </div>
-
         <div class="detail-section-title" style="margin-top:0;">Cambiar rápido</div>
         <div class="quick-profiles-strip">${chips}</div>
-
         <div class="detail-section-title">Opciones</div>
         <div class="panel-list">
             <div class="panel-row" onclick="returnToAccounts()">
@@ -866,15 +901,8 @@ function openAccountQuickMenu() {
 function quickSwitchProfile(profileId) {
     const p = appState.profiles.find(x => x.id === profileId);
     if (!p) return;
-    if (p.id === appState.activeProfileId) {
-        closeModal();
-        return;
-    }
-    if (p.pin) {
-        closeModal(true);
-        openPinCheckModal(p);
-        return;
-    }
+    if (p.id === appState.activeProfileId) { closeModal(); return; }
+    if (p.pin) { closeModal(true); openPinCheckModal(p); return; }
     closeModal(true);
     enterHomeWithProfile(p);
     showToast(`Cambiado a ${p.name}`);
@@ -883,14 +911,14 @@ function quickSwitchProfile(profileId) {
 function openSearch() {
     sfx.confirm();
     openModal(`
-        <div class="panel-head" style="margin-bottom:14px;">
+        <div class="panel-head" style="margin-bottom:12px;">
             <h2>Buscar en tu TV</h2>
             <button class="close-btn" onclick="closeModal()">✕</button>
         </div>
         <div class="search-bar-box">
             <span class="svg-ico" style="opacity:0.75;">${UI_ICONS.search}</span>
-            <input id="search-input" placeholder="Buscar app instalada (Netflix, YouTube, Spotify...)" />
-            <div class="search-mic-badge" title="Búsqueda por voz en Google TV">${UI_ICONS.mic}</div>
+            <input id="search-input" placeholder="Buscar app instalada..." />
+            <div class="search-mic-badge">${UI_ICONS.mic}</div>
         </div>
         <div class="search-grid" id="search-results"></div>
     `, 'home', 'search-mode');
@@ -898,7 +926,7 @@ function openSearch() {
     const inp = document.getElementById('search-input');
     inp.addEventListener('input', () => filterSearch(inp.value));
     filterSearch('');
-    setTimeout(() => inp.focus(), 50);
+    if (!IS_ANDROID_TV) setTimeout(() => inp.focus(), 40);
 }
 
 function filterSearch(q) {
@@ -911,9 +939,9 @@ function filterSearch(q) {
     grid.innerHTML = matches.map((a, idx) => `
         <div class="search-tile ${idx === 0 ? 'focused-row' : ''}" onclick="jumpToApp('${a.id}')">
             <div class="search-tile-logo" style="background:${a.cardBg}">${a.logo}</div>
-            <strong style="font-size:14px;">${a.name}</strong>
+            <strong style="font-size:13px;">${a.name}</strong>
         </div>
-    `).join('') || `<div style="grid-column:1/-1; padding:26px; text-align:center; opacity:0.6;">No se encontraron apps con ese nombre</div>`;
+    `).join('') || `<div style="grid-column:1/-1; padding:24px; text-align:center; opacity:0.6;">Sin resultados</div>`;
 }
 
 function jumpToApp(appId) {
@@ -924,7 +952,7 @@ function jumpToApp(appId) {
         selectedAppIdx = idx;
         focusZone = 'apps';
         sfx.confirm();
-        updateCarousel();
+        updateCarousel(true);
         updateFocusVisuals();
     }
 }
@@ -939,11 +967,8 @@ function openEditProfileModal(profileId) {
             <h2>Editar perfil</h2>
             <button class="close-btn" onclick="closeModal()">✕</button>
         </div>
-        <label style="font-size:13px; color:rgba(255,255,255,0.65); display:block; margin-bottom:6px;">Nombre</label>
-        <input class="panel-input" id="edit-p-name" value="${p.name}" maxlength="16" />
-        <label style="font-size:13px; color:rgba(255,255,255,0.65); display:block; margin-bottom:6px;">Etiqueta</label>
-        <input class="panel-input" id="edit-p-tag" value="${p.tag}" maxlength="22" />
-        <label style="font-size:13px; color:rgba(255,255,255,0.65); display:block;">Color del avatar</label>
+        <input class="panel-input" id="edit-p-name" value="${p.name}" maxlength="16" placeholder="Nombre" />
+        <input class="panel-input" id="edit-p-tag" value="${p.tag}" maxlength="22" placeholder="Etiqueta" />
         <div class="color-swatches" id="swatch-row">
             ${AVATAR_GRADIENTS.map(g => `<div class="swatch ${g === p.gradient ? 'active' : ''}" data-grad="${g}" style="background:${g}"></div>`).join('')}
         </div>
@@ -987,14 +1012,14 @@ function openSetPinModal(profileId) {
             <h2>PIN para ${p.name}</h2>
             <button class="close-btn" onclick="closeModal()">✕</button>
         </div>
-        <p style="font-size:14px; color:rgba(255,255,255,0.65); margin-bottom:14px;">Escribe 4 números para proteger este perfil, o déjalo vacío para quitarlo.</p>
+        <p style="font-size:13.5px; color:rgba(255,255,255,0.65); margin-bottom:12px;">Escribe 4 números para proteger este perfil, o déjalo vacío para quitarlo.</p>
         <input class="panel-input" id="set-pin-input" type="password" maxlength="4" value="${p.pin}" placeholder="Ej: 1234" />
         <div style="display:flex; justify-content:flex-end; gap:10px;">
             ${p.pin ? `<button class="action-btn secondary" onclick="saveProfilePin('${p.id}', '')">Quitar PIN</button>` : ''}
             <button class="action-btn" onclick="saveProfilePin('${p.id}', document.getElementById('set-pin-input').value)">Guardar PIN</button>
         </div>
     `, 'settings');
-    setTimeout(() => document.getElementById('set-pin-input')?.focus(), 50);
+    setTimeout(() => document.getElementById('set-pin-input')?.focus(), 40);
 }
 
 function saveProfilePin(profileId, rawPin) {
@@ -1084,12 +1109,8 @@ function openCreateProfileModal(returnTo) {
         if (!name) return;
         const newP = {
             id: 'p_' + Date.now(),
-            name,
-            email: 'Perfil local',
-            tag: 'Perfil del TV',
-            initial: name[0].toUpperCase(),
-            gradient: selectedGrad,
-            pin: ''
+            name, email: 'Perfil local', tag: 'Perfil del TV',
+            initial: name[0].toUpperCase(), gradient: selectedGrad, pin: ''
         };
         appState.profiles.push(newP);
         saveState();
@@ -1112,13 +1133,12 @@ function openCreateProfileModal(returnTo) {
             inp.focus();
             inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doCreate(); });
         }
-    }, 50);
+    }, 40);
 }
 
 function openSingleAppManagerModal(appId) {
     const app = ALL_APPS.find(a => a.id === appId);
     if (!app) return;
-    const cache = appState.appCaches[app.id] || 0;
     const hidden = appState.hiddenAppIds.includes(app.id);
 
     openModal(`
@@ -1126,16 +1146,22 @@ function openSingleAppManagerModal(appId) {
             <h2>${app.name}</h2>
             <button class="close-btn" onclick="closeModal()">✕</button>
         </div>
-        <p style="font-size:14px; color:rgba(255,255,255,0.65); margin-bottom:16px;">Tamaño: ${app.sizeMB} MB • Caché: ${cache} MB</p>
         <div class="panel-list">
-            <div class="panel-row" onclick="clearSingleAppCache('${app.id}')">
-                <span>Borrar caché de ${app.name}</span>
-                <span>${cache} MB</span>
-            </div>
             <div class="panel-row" onclick="toggleHideApp('${app.id}')">
                 <span>${hidden ? 'Mostrar nuevamente en el inicio' : 'Ocultar de la pantalla de inicio'}</span>
                 <span>${hidden ? 'Mostrar' : 'Ocultar'}</span>
             </div>
+            ${IS_ANDROID_TV && app.packageName ? `
+                <div class="panel-row" onclick="openAndroidAppInfo('${app.packageName}')">
+                    <span>Información y caché real en Android TV</span>
+                    <span class="svg-ico">${UI_ICONS.external}</span>
+                </div>
+            ` : `
+                <div class="panel-row" onclick="clearSingleAppCache('${app.id}')">
+                    <span>Borrar caché de ${app.name}</span>
+                    <span>${appState.appCaches[app.id] || 0} MB</span>
+                </div>
+            `}
         </div>
     `, 'settings');
 }
@@ -1183,7 +1209,7 @@ function openEditDeviceNameModal() {
             inp.focus();
             inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveDeviceName(); });
         }
-    }, 50);
+    }, 40);
 }
 
 function saveDeviceName() {
@@ -1204,7 +1230,7 @@ function openFactoryResetModal() {
             <h2>¿Restablecer el launcher?</h2>
             <button class="close-btn" onclick="closeModal()">✕</button>
         </div>
-        <p style="font-size:14px; color:rgba(255,255,255,0.7); margin-bottom:20px;">Solo se reinician los ajustes y perfiles del launcher. Tus apps y configuración del Sansui quedan intactos.</p>
+        <p style="font-size:13.5px; color:rgba(255,255,255,0.7); margin-bottom:18px;">Solo se reinician los ajustes del launcher. Tus apps y configuración del Sansui quedan intactos.</p>
         <div style="display:flex; justify-content:flex-end; gap:10px;">
             <button class="action-btn secondary" onclick="closeModal()">Cancelar</button>
             <button class="action-btn" style="background:#ef4444; color:#fff;" onclick="doFactoryReset()">Sí, restablecer</button>
@@ -1227,6 +1253,11 @@ function doFactoryReset() {
 ========================================================= */
 function openCleanTV(returnTo = 'home') {
     sfx.confirm();
+    let tvRes = null;
+    if (IS_ANDROID_TV) {
+        try { tvRes = JSON.parse(window.AndroidTV.cleanTV() || '{}'); } catch (e) {}
+    }
+
     const totalCache = Math.max(180, Object.values(appState.appCaches).reduce((sum, v) => sum + v, 0));
 
     openModal(`
@@ -1238,11 +1269,11 @@ function openCleanTV(returnTo = 'home') {
             <div class="clean-orb">
                 <div class="clean-percent" id="clean-pct">0%</div>
             </div>
-            <div style="font-size:16px; font-weight:500;" id="clean-msg">Analizando memoria RAM y caché...</div>
+            <div style="font-size:15px; font-weight:500;" id="clean-msg">Optimizando memoria del televisor...</div>
             <div class="clean-bar"><div class="clean-bar-fill" id="clean-fill"></div></div>
             <div class="clean-stats">
                 <div class="stat-box"><div class="stat-val" id="st-ram">0 MB</div><div class="stat-lbl">RAM liberada</div></div>
-                <div class="stat-box"><div class="stat-val" id="st-cache">0 MB</div><div class="stat-lbl">Caché limpia</div></div>
+                <div class="stat-box"><div class="stat-val" id="st-cache">${tvRes ? `${tvRes.availRamMB || 0} MB` : '0 MB'}</div><div class="stat-lbl">${tvRes ? 'RAM libre' : 'Caché limpia'}</div></div>
                 <div class="stat-box"><div class="stat-val" id="st-apps">0</div><div class="stat-lbl">Apps cerradas</div></div>
             </div>
         </div>
@@ -1251,7 +1282,7 @@ function openCleanTV(returnTo = 'home') {
     let p = 0;
     const timer = setInterval(() => {
         if (screenMode !== 'modal') { clearInterval(timer); return; }
-        p = Math.min(100, p + Math.floor(Math.random() * 9) + 4);
+        p = Math.min(100, p + 10);
         const pct = document.getElementById('clean-pct');
         const fill = document.getElementById('clean-fill');
         const msg = document.getElementById('clean-msg');
@@ -1259,20 +1290,24 @@ function openCleanTV(returnTo = 'home') {
 
         pct.textContent = `${p}%`;
         fill.style.width = `${p}%`;
-        document.getElementById('st-ram').textContent = `${Math.round(p * 11.4)} MB`;
-        document.getElementById('st-cache').textContent = `${Math.round((p / 100) * totalCache)} MB`;
-        document.getElementById('st-apps').textContent = `${Math.floor(p / 14)}`;
 
-        if (p < 45) msg.textContent = 'Cerrando procesos en segundo plano...';
-        else if (p < 95) msg.textContent = 'Limpiando caché acumulada...';
-        else if (p === 100) {
+        if (tvRes) {
+            document.getElementById('st-ram').textContent = `${Math.round((p / 100) * (tvRes.freedRamMB || 0))} MB`;
+            document.getElementById('st-apps').textContent = `${Math.round((p / 100) * (tvRes.killedCount || 0))}`;
+        } else {
+            document.getElementById('st-ram').textContent = `${Math.round(p * 11.4)} MB`;
+            document.getElementById('st-cache').textContent = `${Math.round((p / 100) * totalCache)} MB`;
+            document.getElementById('st-apps').textContent = `${Math.floor(p / 14)}`;
+        }
+
+        if (p === 100) {
             clearInterval(timer);
             Object.keys(appState.appCaches).forEach(k => appState.appCaches[k] = 0);
             saveState();
             sfx.confirm();
             msg.textContent = '¡Tu televisor quedó limpio y fluido!';
         }
-    }, 90);
+    }, 65);
 }
 
 function openInbox() {
@@ -1295,7 +1330,7 @@ function renderInboxList() {
     document.getElementById('inbox-count-label').textContent = unread ? `${unread} aviso(s) sin leer` : 'Todo al día';
 
     if (!appState.notifications.length) {
-        list.innerHTML = `<div style="padding:30px 10px; text-align:center; color:rgba(255,255,255,0.5);">No tienes notificaciones pendientes.</div>`;
+        list.innerHTML = `<div style="padding:26px 10px; text-align:center; color:rgba(255,255,255,0.5);">Sin notificaciones.</div>`;
         return;
     }
 
@@ -1304,8 +1339,8 @@ function renderInboxList() {
             <div style="display:flex; justify-content:space-between; font-size:12px; opacity:0.7; margin-bottom:4px;">
                 <strong>${n.app}</strong><span>${n.time}</span>
             </div>
-            <div style="font-size:15px; font-weight:600; margin-bottom:3px;">${n.title}</div>
-            <div style="font-size:13px; opacity:0.75;">${n.desc}</div>
+            <div style="font-size:14.5px; font-weight:600; margin-bottom:2px;">${n.title}</div>
+            <div style="font-size:12.5px; opacity:0.75;">${n.desc}</div>
         </div>
     `).join('');
 }
@@ -1498,6 +1533,13 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'e' || e.key === 'E') { switchTabByDelta(1); return; }
     if (e.key === 'u' || e.key === 'U') { openAccountQuickMenu(); return; }
 
+    if ((e.key === 'Escape' || e.key === 'Backspace') && focusZone === 'nav') {
+        focusZone = 'apps';
+        sfx.back();
+        updateFocusVisuals();
+        return;
+    }
+
     if (e.key === 'ArrowUp' && focusZone === 'apps') {
         focusZone = 'nav';
         sfx.move();
@@ -1534,52 +1576,60 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* =========================================================
-   8. ONDAS SUAVES PS5 (BLANCO Y AZUL HIELO, SIN MORADO)
+   8. ONDAS Y PARTÍCULAS LIGERAS (PAUSADAS CUANDO NO SE VEN)
 ========================================================= */
 function initWaves() {
     const canvas = document.getElementById('ps5-waves-canvas');
     const ctx = canvas.getContext('2d');
-    let w, h;
+    let w = 1280, h = 720, grad = null;
 
-    const sparks = Array.from({ length: 32 }, () => ({
+    const sparks = Array.from({ length: IS_ANDROID_TV ? 14 : 26 }, () => ({
         x: Math.random(),
-        y: 0.62 + Math.random() * 0.36,
-        r: 1 + Math.random() * 2,
-        vx: 0.00015 + Math.random() * 0.00024,
-        color: Math.random() > 0.3 ? 'rgba(186, 224, 255, 0.5)' : 'rgba(255, 255, 255, 0.45)'
+        y: 0.64 + Math.random() * 0.32,
+        r: 1 + Math.random() * 1.8,
+        vx: 0.00025 + Math.random() * 0.0003,
+        color: Math.random() > 0.3 ? 'rgba(186, 224, 255, 0.45)' : 'rgba(255, 255, 255, 0.4)'
     }));
 
     function resize() {
-        w = canvas.width = window.innerWidth;
-        h = canvas.height = window.innerHeight;
+        w = canvas.width = window.innerWidth || 1280;
+        h = canvas.height = window.innerHeight || 720;
+        grad = ctx.createLinearGradient(0, h * 0.78, w, h * 0.9);
+        grad.addColorStop(0, 'rgba(148, 163, 184, 0.12)');
+        grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.18)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0.14)');
     }
     window.addEventListener('resize', resize);
     resize();
 
     let t = 0;
-    function draw() {
+    let lastFrame = 0;
+    const minInterval = IS_ANDROID_TV ? 45 : 16; // ~22 FPS en TV para no ahogar el CPU
+
+    function draw(now) {
+        requestAnimationFrame(draw);
+        if (screenMode !== 'home') return;
+        if (now - lastFrame < minInterval) return;
+        lastFrame = now;
+
         ctx.clearRect(0, 0, w, h);
-        t += 0.007;
+        if (!appState.settings.wavesEnabled && !appState.settings.particlesEnabled) return;
+        t += IS_ANDROID_TV ? 0.015 : 0.007;
 
         if (appState.settings.wavesEnabled) {
+            ctx.strokeStyle = grad;
+            const step = IS_ANDROID_TV ? 64 : 28;
             const ribbons = [
-                { yBase: h * 0.80, amp: 28, freq: 0.0022, speed: 1,    alpha: 0.14, width: 3 },
-                { yBase: h * 0.84, amp: 36, freq: 0.0017, speed: -0.8, alpha: 0.10, width: 2 },
-                { yBase: h * 0.88, amp: 22, freq: 0.0028, speed: 1.2,  alpha: 0.08, width: 1.5 }
+                { yBase: h * 0.80, amp: 24, freq: 0.0022, speed: 1, width: 2.5 },
+                { yBase: h * 0.86, amp: 28, freq: 0.0017, speed: -0.8, width: 1.8 }
             ];
-
             ribbons.forEach(rb => {
                 ctx.beginPath();
-                for (let x = 0; x <= w; x += 24) {
-                    const y = rb.yBase + Math.sin(x * rb.freq + t * rb.speed) * rb.amp + Math.cos(x * 0.001 + t) * 12;
+                for (let x = 0; x <= w; x += step) {
+                    const y = rb.yBase + Math.sin(x * rb.freq + t * rb.speed) * rb.amp;
                     if (x === 0) ctx.moveTo(x, y);
                     else ctx.lineTo(x, y);
                 }
-                const grad = ctx.createLinearGradient(0, rb.yBase - 40, w, rb.yBase + 40);
-                grad.addColorStop(0,   `rgba(148, 163, 184, ${rb.alpha})`);
-                grad.addColorStop(0.5, `rgba(255, 255, 255, ${rb.alpha * 1.4})`);
-                grad.addColorStop(1,   `rgba(56, 189, 248, ${rb.alpha})`);
-                ctx.strokeStyle = grad;
                 ctx.lineWidth = rb.width;
                 ctx.stroke();
             });
@@ -1590,92 +1640,76 @@ function initWaves() {
                 s.x += s.vx;
                 if (s.x > 1.02) s.x = -0.02;
                 ctx.beginPath();
-                ctx.arc(s.x * w, s.y * h + Math.sin(t * 2 + s.x * 10) * 6, s.r, 0, Math.PI * 2);
+                ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
                 ctx.fillStyle = s.color;
                 ctx.fill();
             });
         }
-
-        requestAnimationFrame(draw);
     }
-    draw();
+    requestAnimationFrame(draw);
 }
 
 function initAccountParticles() {
     const canvas = document.getElementById('account-particles');
     const ctx = canvas.getContext('2d');
-    let w, h;
+    let w = 1280, h = 720;
 
-    const dots = Array.from({ length: 65 }, () => ({
+    const dots = Array.from({ length: IS_ANDROID_TV ? 24 : 55 }, () => ({
         x: Math.random(),
         y: Math.random(),
-        r: 0.8 + Math.random() * 2.4,
-        vx: 0.00018 + Math.random() * 0.00035,
+        r: 0.9 + Math.random() * 2,
+        vx: 0.00025 + Math.random() * 0.00035,
         vy: -0.0001 + Math.random() * 0.0002,
-        a: 0.15 + Math.random() * 0.65
+        a: 0.18 + Math.random() * 0.55
     }));
 
     function resize() {
-        w = canvas.width = window.innerWidth;
-        h = canvas.height = window.innerHeight;
+        w = canvas.width = window.innerWidth || 1280;
+        h = canvas.height = window.innerHeight || 720;
     }
     window.addEventListener('resize', resize);
     resize();
 
-    function loop() {
-        if (screenMode === 'accounts') {
-            ctx.clearRect(0, 0, w, h);
-            dots.forEach(d => {
-                d.x += d.vx;
-                d.y += d.vy;
-                if (d.x > 1.02) d.x = -0.02;
-                if (d.y < -0.02) d.y = 1.02;
-                if (d.y > 1.02) d.y = -0.02;
-                ctx.beginPath();
-                ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
-                ctx.fillStyle = `rgba(255, 224, 178, ${d.a})`;
-                ctx.fill();
-            });
-        }
+    let lastFrame = 0;
+    const minInterval = IS_ANDROID_TV ? 45 : 16;
+
+    function loop(now) {
         requestAnimationFrame(loop);
+        if (screenMode !== 'accounts') return;
+        if (now - lastFrame < minInterval) return;
+        lastFrame = now;
+
+        ctx.clearRect(0, 0, w, h);
+        dots.forEach(d => {
+            d.x += d.vx;
+            d.y += d.vy;
+            if (d.x > 1.02) d.x = -0.02;
+            if (d.y < -0.02) d.y = 1.02;
+            if (d.y > 1.02) d.y = -0.02;
+            ctx.beginPath();
+            ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 224, 178, ${d.a})`;
+            ctx.fill();
+        });
     }
-    loop();
+    requestAnimationFrame(loop);
 }
 
 /* =========================================================
-   9. ARRANQUE DEL SISTEMA
+   9. CARGA DE APPS REALES DE ANDROID TV + ARRANQUE
 ========================================================= */
-function bootLauncher() {
-    applyVisualSettings();
-    buildAppsForTab('foryou');
-    renderProfiles();
-    initWaves();
-    initAccountParticles();
-    setInterval(updateClocks, 1000);
-
-    if (!appState.settings.askProfileOnBoot) {
-        enterHomeWithProfile(getActiveProfile());
-    }
-}
-
-bootLauncher();
-
-/* =========================================================
-   10. PUENTE REAL CON ANDROID TV / SANSUI
-========================================================= */
-(function initAndroidTvBridge() {
+function loadRealAndroidApps() {
     window.__onTvKey = function (key) {
         const evt = new KeyboardEvent('keydown', { key: key, bubbles: true });
         document.dispatchEvent(evt);
     };
 
-    if (!window.AndroidTV || !window.AndroidTV.isAndroidTV()) return;
+    if (!IS_ANDROID_TV) return;
 
     try {
         const realName = window.AndroidTV.getDeviceName();
         if (realName && appState.settings.deviceName === 'Sansui Google TV') {
             appState.settings.deviceName = realName;
-            applyVisualSettings();
         }
     } catch (e) {}
 
@@ -1695,8 +1729,8 @@ bootLauncher();
                 const lower = (item.name || '').toLowerCase();
                 const matchedKey = Object.keys(presetBanners).find(k => lower.includes(k));
                 const iconHtml = item.icon
-                    ? `<img src="${item.icon}" alt="${item.name}" style="width:74%;height:74%;object-fit:contain;border-radius:16px;">`
-                    : `<span style="font-size:34px;font-weight:800;color:#fff;">${(item.name || '?')[0].toUpperCase()}</span>`;
+                    ? `<img src="${item.icon}" alt="${item.name}">`
+                    : `<span style="font-size:32px;font-weight:800;color:#fff;">${(item.name || '?')[0].toUpperCase()}</span>`;
 
                 return {
                     id: item.packageName,
@@ -1714,77 +1748,22 @@ bootLauncher();
 
             ALL_APPS.length = 0;
             ALL_APPS.push(...mapped);
-            buildAppsForTab(currentTab);
         }
     } catch (e) {}
+}
 
-    openSelectedApp = function () {
-        const app = visibleApps[selectedAppIdx];
-        if (!app) return;
-        sfx.confirm();
-        if (app.packageName) {
-            const ok = window.AndroidTV.launchApp(app.packageName);
-            if (!ok) showToast(`No se pudo abrir ${app.name}`);
-        }
-    };
+function bootLauncher() {
+    loadRealAndroidApps();
+    applyVisualSettings();
+    buildAppsForTab('foryou');
+    renderProfiles();
+    initWaves();
+    initAccountParticles();
+    setInterval(updateClocks, 1000);
 
-    openNativeSansuiShortcut = function (menuLabel) {
-        sfx.confirm();
-        const text = (menuLabel || '').toLowerCase();
-        let section = 'settings';
-        if (text.includes('sonido')) section = 'sound';
-        else if (text.includes('wi-fi') || text.includes('red')) section = 'wifi';
-        else if (text.includes('bluetooth')) section = 'bluetooth';
-        else if (text.includes('cuenta')) section = 'accounts';
-        else if (text.includes('imagen')) section = 'display';
-        window.AndroidTV.openSystemSettings(section);
-    };
+    if (!appState.settings.askProfileOnBoot) {
+        enterHomeWithProfile(getActiveProfile());
+    }
+}
 
-    openCleanTV = function (returnTo = 'home') {
-        sfx.confirm();
-        let result = { freedRamMB: 0, killedCount: 0, availRamMB: 0 };
-        try {
-            result = JSON.parse(window.AndroidTV.cleanTV() || '{}');
-        } catch (e) {}
-
-        openModal(`
-            <div class="clean-panel">
-                <div class="panel-head" style="width:100%; margin-bottom:0;">
-                    <h2>Clean Your TV</h2>
-                    <button class="close-btn" onclick="closeModal()">✕</button>
-                </div>
-                <div class="clean-orb">
-                    <div class="clean-percent" id="clean-pct">0%</div>
-                </div>
-                <div style="font-size:16px; font-weight:500;" id="clean-msg">Optimizando tu Sansui TV...</div>
-                <div class="clean-bar"><div class="clean-bar-fill" id="clean-fill"></div></div>
-                <div class="clean-stats">
-                    <div class="stat-box"><div class="stat-val" id="st-ram">0 MB</div><div class="stat-lbl">RAM liberada</div></div>
-                    <div class="stat-box"><div class="stat-val" id="st-cache">${result.availRamMB || 0} MB</div><div class="stat-lbl">RAM libre</div></div>
-                    <div class="stat-box"><div class="stat-val" id="st-apps">0</div><div class="stat-lbl">Apps cerradas</div></div>
-                </div>
-            </div>
-        `, returnTo);
-
-        let p = 0;
-        const timer = setInterval(() => {
-            if (screenMode !== 'modal') { clearInterval(timer); return; }
-            p = Math.min(100, p + 10);
-            const pct = document.getElementById('clean-pct');
-            const fill = document.getElementById('clean-fill');
-            const msg = document.getElementById('clean-msg');
-            if (!pct) { clearInterval(timer); return; }
-
-            pct.textContent = `${p}%`;
-            fill.style.width = `${p}%`;
-            document.getElementById('st-ram').textContent = `${Math.round((p / 100) * (result.freedRamMB || 0))} MB`;
-            document.getElementById('st-apps').textContent = `${Math.round((p / 100) * (result.killedCount || 0))}`;
-
-            if (p === 100) {
-                clearInterval(timer);
-                sfx.confirm();
-                msg.textContent = '¡Tu televisor quedó limpio y fluido!';
-            }
-        }, 70);
-    };
-})();
+bootLauncher();
