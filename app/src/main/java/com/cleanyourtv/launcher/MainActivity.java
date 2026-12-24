@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -18,6 +19,7 @@ import android.os.Environment;
 import android.os.StatFs;
 import android.provider.Settings;
 import android.util.Base64;
+import android.util.DisplayMetrics;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.JavascriptInterface;
@@ -48,10 +50,18 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#06080D"));
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setTextZoom(100);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
         settings.setAllowFileAccess(true);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
@@ -85,7 +95,6 @@ public class MainActivity extends Activity {
         );
     }
 
-    /* Envía los botones del control remoto directo a nuestra interfaz */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
@@ -135,7 +144,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* ================= PUENTE ENTRE TU INTERFAZ Y EL TELEVISOR ================= */
+    /* ================= PUENTE OPTIMIZADO PARA SANSUI TV ================= */
     public class TvBridge {
 
         @JavascriptInterface
@@ -163,17 +172,16 @@ public class MainActivity extends Activity {
                 List<AppEntry> entries = new ArrayList<>();
                 String myPkg = getPackageName();
 
-                // 1. Primero apps oficiales de Android TV / Google TV
+                // 1. Apps oficiales de Google TV (filtrando basura interna del sistema)
                 Intent tvIntent = new Intent(Intent.ACTION_MAIN, null);
                 tvIntent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
-                collectApps(pm, pm.queryIntentActivities(tvIntent, 0), added, myPkg, true, entries);
+                collectApps(pm, pm.queryIntentActivities(tvIntent, 0), added, myPkg, true, false, entries);
 
-                // 2. Luego el resto de apps instaladas normales
+                // 2. Apps instaladas manualmente por ti (sin meter apps internas de fabrica)
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
                 mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-                collectApps(pm, pm.queryIntentActivities(mainIntent, 0), added, myPkg, false, entries);
+                collectApps(pm, pm.queryIntentActivities(mainIntent, 0), added, myPkg, false, true, entries);
 
-                // Ordenar alfabéticamente
                 Collections.sort(entries, new Comparator<AppEntry>() {
                     @Override
                     public int compare(AppEntry a, AppEntry b) {
@@ -193,12 +201,42 @@ public class MainActivity extends Activity {
             return result.toString();
         }
 
+        private boolean isHiddenSystemPackage(String pkg) {
+            if (pkg == null) return true;
+            String p = pkg.toLowerCase();
+            if (p.equals("com.android.tv.settings")
+                    || p.equals("com.google.android.tvlauncher")
+                    || p.equals("com.google.android.apps.tv.launcherx")
+                    || p.equals("com.google.android.leanbacklauncher")
+                    || p.equals("com.google.android.tvrecommendations")
+                    || p.equals("com.google.android.katniss")
+                    || p.equals("com.google.android.backdrop")
+                    || p.equals("com.google.android.tv.remote.service")
+                    || p.equals("com.android.documentsui")
+                    || p.equals("com.google.android.documentsui")
+                    || p.equals("com.android.providers.downloads.ui")
+                    || p.equals("com.google.android.partnersetup")
+                    || p.equals("com.google.android.tungsten.setupwraith")
+                    || p.equals("com.google.android.gms")) {
+                return true;
+            }
+            return p.contains("factory")
+                    || p.contains("setupwizard")
+                    || p.contains("bugreport")
+                    || p.contains("systemui")
+                    || p.contains("overlay")
+                    || p.contains("inputmethod")
+                    || p.contains("keychain")
+                    || p.contains("telemetry");
+        }
+
         private void collectApps(
                 PackageManager pm,
                 List<ResolveInfo> list,
                 Set<String> added,
                 String myPkg,
                 boolean isTvApp,
+                boolean onlyUserApps,
                 List<AppEntry> out
         ) {
             if (list == null) return;
@@ -206,16 +244,34 @@ public class MainActivity extends Activity {
                 try {
                     String pkg = ri.activityInfo.packageName;
                     if (pkg == null || pkg.equals(myPkg) || added.contains(pkg)) continue;
-                    added.add(pkg);
+                    if (isHiddenSystemPackage(pkg)) continue;
 
+                    if (onlyUserApps) {
+                        int flags = ri.activityInfo.applicationInfo.flags;
+                        if ((flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                    }
+
+                    added.add(pkg);
                     CharSequence labelSeq = ri.loadLabel(pm);
                     String label = labelSeq != null ? labelSeq.toString().trim() : pkg;
-                    Drawable icon = ri.loadIcon(pm);
-                    String iconData = drawableToBase64(icon, 112);
+                    Drawable icon = loadHighResIcon(pm, ri);
+                    String iconData = drawableToBase64(icon, 192);
 
                     out.add(new AppEntry(pkg, label, iconData, isTvApp));
                 } catch (Exception ignored) {}
             }
+        }
+
+        private Drawable loadHighResIcon(PackageManager pm, ResolveInfo ri) {
+            try {
+                int iconRes = ri.getIconResource();
+                if (iconRes != 0) {
+                    Resources res = pm.getResourcesForApplication(ri.activityInfo.applicationInfo);
+                    Drawable d = res.getDrawableForDensity(iconRes, DisplayMetrics.DENSITY_XXXHIGH, null);
+                    if (d != null) return d;
+                }
+            } catch (Exception ignored) {}
+            return ri.loadIcon(pm);
         }
 
         private String drawableToBase64(Drawable drawable, int size) {
@@ -227,7 +283,7 @@ public class MainActivity extends Activity {
                 drawable.draw(canvas);
 
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                bmp.compress(Bitmap.CompressFormat.PNG, 90, baos);
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, baos);
                 bmp.recycle();
 
                 return "data:image/png;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
