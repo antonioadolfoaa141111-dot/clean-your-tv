@@ -1,5 +1,5 @@
 /* =========================================================
-   APP.JS — Navegación, menús reales, SVG y animaciones
+   APP.JS — Navegación, menús reales, SVG, animaciones y puente Sansui TV
 ========================================================= */
 
 let screenMode = 'accounts'; // 'accounts' | 'home' | 'settings' | 'inbox' | 'modal' | 'splash'
@@ -333,7 +333,6 @@ function openSelectedApp() {
 ========================================================= */
 function openNativeSansuiShortcut(menuLabel) {
     sfx.confirm();
-    // En el APK real, esto llamará directo al Intent de Android TV / Sansui
     showToast(`En tu Sansui TV esto abrirá el menú real de: ${menuLabel}`);
 }
 
@@ -815,7 +814,6 @@ function updateModalRowFocus() {
     items.forEach((el, idx) => el.classList.toggle('focused-row', idx === modalFocusIdx));
 }
 
-/* Panel lateral deslizable de Cuenta (estilo Google TV) */
 function openAccountQuickMenu() {
     sfx.confirm();
     const p = getActiveProfile();
@@ -882,7 +880,6 @@ function quickSwitchProfile(profileId) {
     showToast(`Cambiado a ${p.name}`);
 }
 
-/* Buscador amplio con cuadrícula de logos reales */
 function openSearch() {
     sfx.confirm();
     openModal(`
@@ -932,7 +929,6 @@ function jumpToApp(appId) {
     }
 }
 
-/* Modales de perfiles y apps */
 function openEditProfileModal(profileId) {
     const p = appState.profiles.find(x => x.id === profileId);
     if (!p) return;
@@ -1663,3 +1659,132 @@ function bootLauncher() {
 }
 
 bootLauncher();
+
+/* =========================================================
+   10. PUENTE REAL CON ANDROID TV / SANSUI
+========================================================= */
+(function initAndroidTvBridge() {
+    window.__onTvKey = function (key) {
+        const evt = new KeyboardEvent('keydown', { key: key, bubbles: true });
+        document.dispatchEvent(evt);
+    };
+
+    if (!window.AndroidTV || !window.AndroidTV.isAndroidTV()) return;
+
+    try {
+        const realName = window.AndroidTV.getDeviceName();
+        if (realName && appState.settings.deviceName === 'Sansui Google TV') {
+            appState.settings.deviceName = realName;
+            applyVisualSettings();
+        }
+    } catch (e) {}
+
+    try {
+        const raw = window.AndroidTV.getInstalledApps();
+        const installed = JSON.parse(raw || '[]');
+
+        if (installed.length > 0) {
+            const presetBanners = {};
+            ALL_APPS.forEach(a => { presetBanners[a.name.toLowerCase()] = a.banner; });
+
+            const defaultBanner = makeBannerSvg({
+                c1: '#1e293b', c2: '#0f172a', c3: '#05070c', accent: '#38bdf8', cx1: '60%', cy1: '24%'
+            });
+
+            const mapped = installed.map(item => {
+                const lower = (item.name || '').toLowerCase();
+                const matchedKey = Object.keys(presetBanners).find(k => lower.includes(k));
+                const iconHtml = item.icon
+                    ? `<img src="${item.icon}" alt="${item.name}" style="width:74%;height:74%;object-fit:contain;border-radius:16px;">`
+                    : `<span style="font-size:34px;font-weight:800;color:#fff;">${(item.name || '?')[0].toUpperCase()}</span>`;
+
+                return {
+                    id: item.packageName,
+                    packageName: item.packageName,
+                    name: item.name,
+                    sizeMB: 0,
+                    subtitle: 'Presiona OK para abrir',
+                    tabs: ['foryou', 'apps', 'library'],
+                    cardBg: '#141822',
+                    customImage: '',
+                    banner: matchedKey ? presetBanners[matchedKey] : defaultBanner,
+                    logo: iconHtml
+                };
+            });
+
+            ALL_APPS.length = 0;
+            ALL_APPS.push(...mapped);
+            buildAppsForTab(currentTab);
+        }
+    } catch (e) {}
+
+    openSelectedApp = function () {
+        const app = visibleApps[selectedAppIdx];
+        if (!app) return;
+        sfx.confirm();
+        if (app.packageName) {
+            const ok = window.AndroidTV.launchApp(app.packageName);
+            if (!ok) showToast(`No se pudo abrir ${app.name}`);
+        }
+    };
+
+    openNativeSansuiShortcut = function (menuLabel) {
+        sfx.confirm();
+        const text = (menuLabel || '').toLowerCase();
+        let section = 'settings';
+        if (text.includes('sonido')) section = 'sound';
+        else if (text.includes('wi-fi') || text.includes('red')) section = 'wifi';
+        else if (text.includes('bluetooth')) section = 'bluetooth';
+        else if (text.includes('cuenta')) section = 'accounts';
+        else if (text.includes('imagen')) section = 'display';
+        window.AndroidTV.openSystemSettings(section);
+    };
+
+    openCleanTV = function (returnTo = 'home') {
+        sfx.confirm();
+        let result = { freedRamMB: 0, killedCount: 0, availRamMB: 0 };
+        try {
+            result = JSON.parse(window.AndroidTV.cleanTV() || '{}');
+        } catch (e) {}
+
+        openModal(`
+            <div class="clean-panel">
+                <div class="panel-head" style="width:100%; margin-bottom:0;">
+                    <h2>Clean Your TV</h2>
+                    <button class="close-btn" onclick="closeModal()">✕</button>
+                </div>
+                <div class="clean-orb">
+                    <div class="clean-percent" id="clean-pct">0%</div>
+                </div>
+                <div style="font-size:16px; font-weight:500;" id="clean-msg">Optimizando tu Sansui TV...</div>
+                <div class="clean-bar"><div class="clean-bar-fill" id="clean-fill"></div></div>
+                <div class="clean-stats">
+                    <div class="stat-box"><div class="stat-val" id="st-ram">0 MB</div><div class="stat-lbl">RAM liberada</div></div>
+                    <div class="stat-box"><div class="stat-val" id="st-cache">${result.availRamMB || 0} MB</div><div class="stat-lbl">RAM libre</div></div>
+                    <div class="stat-box"><div class="stat-val" id="st-apps">0</div><div class="stat-lbl">Apps cerradas</div></div>
+                </div>
+            </div>
+        `, returnTo);
+
+        let p = 0;
+        const timer = setInterval(() => {
+            if (screenMode !== 'modal') { clearInterval(timer); return; }
+            p = Math.min(100, p + 10);
+            const pct = document.getElementById('clean-pct');
+            const fill = document.getElementById('clean-fill');
+            const msg = document.getElementById('clean-msg');
+            if (!pct) { clearInterval(timer); return; }
+
+            pct.textContent = `${p}%`;
+            fill.style.width = `${p}%`;
+            document.getElementById('st-ram').textContent = `${Math.round((p / 100) * (result.freedRamMB || 0))} MB`;
+            document.getElementById('st-apps').textContent = `${Math.round((p / 100) * (result.killedCount || 0))}`;
+
+            if (p === 100) {
+                clearInterval(timer);
+                sfx.confirm();
+                msg.textContent = '¡Tu televisor quedó limpio y fluido!';
+            }
+        }, 70);
+    };
+})();
