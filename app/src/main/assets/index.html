@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clean Your TV - PS5 Edition</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+    <!-- 1. PANTALLA DE CUENTAS (AL INICIAR) -->
+    <div class="account-screen" id="account-screen">
+        <canvas id="account-particles"></canvas>
+        <div class="account-top-clock" id="account-clock">8:24 PM</div>
+
+        <div class="account-header">
+            <h1>Bienvenido de nuevo</h1>
+            <p>¿Qué cuenta de Google TV vas a usar?</p>
+        </div>
+
+        <div class="profiles-row" id="profiles-row"></div>
+
+        <div class="account-hint">
+            <span><span class="key-pill">←</span><span class="key-pill">→</span> Mover</span>
+            <span><span class="key-pill">Enter</span> Seleccionar</span>
+        </div>
+    </div>
+
+    <!-- 2. INTERFAZ PRINCIPAL (INICIO) -->
+    <div class="home-shell" id="home-shell">
+        <div class="banner-stage">
+            <div class="banner-layer active" id="banner-a"></div>
+            <div class="banner-layer" id="banner-b"></div>
+        </div>
+        <div class="banner-vignette"></div>
+        <canvas id="ps5-waves-canvas"></canvas>
+
+        <!-- Reloj Liquid Glass sin cápsula -->
+        <div class="clock-display" id="main-clock">8:24 PM</div>
+
+        <!-- Barra de menú + Carrusel + Título -->
+        <div class="ui-lower">
+            <div class="nav-bar">
+                <span class="bumper" id="btn-l1" title="Pestaña anterior (Q)">L1</span>
+
+                <div class="nav-track" id="nav-track">
+                    <div class="nav-item active-tab" data-nav="tab" data-tab="foryou">For you</div>
+                    <span class="nav-divider"></span>
+                    <div class="nav-item" data-nav="tab" data-tab="movies">Movies</div>
+                    <span class="nav-divider"></span>
+                    <div class="nav-item" data-nav="tab" data-tab="shows">Shows</div>
+                    <span class="nav-divider"></span>
+                    <div class="nav-item" data-nav="tab" data-tab="apps">Apps</div>
+                    <span class="nav-divider"></span>
+                    <div class="nav-item" data-nav="tab" data-tab="library">Library</div>
+                    <span class="nav-divider"></span>
+                    <div class="nav-item clean-tab" data-nav="tool" data-action="clean">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/>
+                        </svg>
+                        Clean TV
+                    </div>
+                    <span class="nav-divider"></span>
+
+                    <div class="nav-tool" data-nav="tool" data-action="inbox" title="Bandeja de entrada">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>
+                            <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+                        </svg>
+                        <span class="badge-dot" id="inbox-badge">3</span>
+                    </div>
+
+                    <div class="nav-tool" data-nav="tool" data-action="settings" title="Configuración">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="3"/>
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                        </svg>
+                    </div>
+
+                    <div class="nav-tool" data-nav="tool" data-action="search" title="Buscar">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"/>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                    </div>
+
+                    <div class="nav-account-btn" data-nav="tool" data-action="account" title="Cuenta (U)">
+                        <div class="mini-avatar" id="nav-avatar">A</div>
+                        <span class="mini-account-name" id="nav-account-name">Antonio</span>
+                    </div>
+                </div>
+
+                <span class="bumper" id="btn-r1" title="Siguiente pestaña (E)">R1</span>
+            </div>
+
+            <div class="carousel-viewport">
+                <div class="apps-track" id="apps-track"></div>
+            </div>
+
+            <div class="active-meta-wrap">
+                <div class="active-meta" id="active-meta">
+                    <div class="title-row">
+                        <span class="ps-tag">PS5</span>
+                        <span class="active-title" id="active-title">Netflix</span>
+                    </div>
+                    <div class="active-subtitle" id="active-subtitle">Cine y series • Presiona OK para abrir</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. PANTALLA COMPLETA DE CONFIGURACIÓN (ESTILO PS5 + GOOGLE TV) -->
+    <div class="settings-screen" id="settings-screen">
+        <div class="settings-topbar">
+            <div class="settings-topbar-left">
+                <button class="settings-back-btn" id="settings-back-btn" title="Volver (Esc)">←</button>
+                <div class="settings-title-block">
+                    <h1>Configuración</h1>
+                    <span id="settings-device-subtitle">Google TV Sala • Clean Your TV OS</span>
+                </div>
+            </div>
+            <div class="settings-topbar-right">
+                <span id="settings-wifi-pill">📶 MiCasa_5G</span>
+                <span id="settings-clock">8:24 PM</span>
+            </div>
+        </div>
+
+        <div class="settings-body">
+            <aside class="settings-sidebar" id="settings-sidebar"></aside>
+            <section class="settings-detail" id="settings-detail"></section>
+        </div>
+
+        <div class="settings-footer">
+            <div id="settings-breadcrumb">Configuración › Cuentas y perfiles</div>
+            <div class="settings-hints">
+                <span><span class="key-pill">↑</span><span class="key-pill">↓</span> Navegar</span>
+                <span><span class="key-pill">→</span> / <span class="key-pill">Enter</span> Entrar</span>
+                <span><span class="key-pill">←</span> / <span class="key-pill">Esc</span> Volver</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. BANDEJA DE ENTRADA LATERAL -->
+    <div class="drawer-backdrop" id="inbox-drawer">
+        <div class="side-drawer">
+            <div class="panel-head" style="margin-bottom:4px;">
+                <h2>Bandeja de entrada</h2>
+                <button class="close-btn" id="inbox-close-btn">✕</button>
+            </div>
+            <div class="inbox-actions-bar">
+                <span class="inbox-sub" id="inbox-count-label">3 avisos sin leer</span>
+                <button class="action-btn secondary small-btn" id="btn-mark-all-read">Marcar todo leído</button>
+            </div>
+            <div class="panel-list inbox-scroll" id="inbox-list"></div>
+        </div>
+    </div>
+
+    <!-- 5. MODALES (CLEAN TV, BUSCAR, EDITAR PERFIL, PIN, WI-FI, ETC.) -->
+    <div class="modal-backdrop" id="modal-backdrop">
+        <div class="glass-panel" id="modal-content"></div>
+    </div>
+
+    <!-- 6. SPLASH AL ABRIR UNA APP -->
+    <div class="launch-splash" id="launch-splash">
+        <div class="launch-logo-box" id="launch-logo-box"></div>
+        <div class="launch-title" id="launch-text">Abriendo...</div>
+        <div class="launch-sub">Presiona Esc para volver al inicio</div>
+    </div>
+
+    <!-- 7. AVISOS FLOTANTES -->
+    <div class="toast" id="toast"></div>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
